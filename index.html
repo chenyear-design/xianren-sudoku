@@ -118,6 +118,17 @@ th:first-child, td:first-child { text-align: left; }
 .cal .w { color: var(--muted); }
 .cal .done { background: var(--blue); color: #fff; font-weight: 700; }
 .cal .today { box-shadow: inset 0 0 0 2px var(--blue); }
+.calMonths { max-height: 55dvh; overflow: auto; padding-right: 2px; }
+.calMonth h3 { text-align: left; }
+.calGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 14px; }
+.calGrid .w { color: var(--muted); padding: 4px 0; }
+.calDay { padding: 8px 0; border-radius: 8px; background: #fff; border: 1px solid var(--line); color: var(--ink); font-size: 14px; }
+.calDay.progress { background: #c4d7f3; border-color: #9dbde8; }
+.calDay.done { background: #123a7d; border-color: #123a7d; color: #fff; font-weight: 700; }
+.calDay.today { box-shadow: inset 0 0 0 2px var(--blue); font-weight: 700; }
+.calDay.future { background: #eef1f6; color: #a7b3c4; border-color: #e3e8f0; cursor: not-allowed; }
+.calLegend { display: flex; gap: 12px; justify-content: center; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.calLegend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); vertical-align: -1px; margin-right: 4px; }
 #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 12px; background: #22324a; color: #fff; font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .2s; }
 #toast.on { opacity: 1; }
 
@@ -202,7 +213,7 @@ th:first-child, td:first-child { text-align: left; }
   <div class="games">
     <button id="btnNew" class="btn" type="button">新局</button>
     <button id="btnLevel" class="btn" type="button">難度</button>
-    <button id="btnDaily" class="btn" type="button">每日一題</button>
+    <button id="btnDaily" class="btn" type="button">日曆挑戰</button>
   </div>
 </main>
 
@@ -348,10 +359,13 @@ function loadGame(slot) {
     && Array.isArray(g.history) && ['errors', 'hints', 'elapsed'].every(k => Number.isFinite(g[k]));
   return ok ? g : null;
 }
+const gameKey = g => g.slot === 'daily' ? 'game:daily:' + g.date : 'game:normal';
 function saveGame() {
   if (!user || !game || game.status === 'won') return;
-  store.set(userKey('game:' + game.slot), game);
+  store.set(userKey(gameKey(game)), game);
 }
+const loadDailyGame = date => loadGame('daily:' + date);
+const dailyLevel = date => seededRandom('sudoku-level-' + date)() < 0.5 ? 'medium' : 'hard';
 function loadStats() {
   const s = store.get(userKey('stats')) || {};
   return { total: s.total || 0, points: s.points === undefined ? START_POINTS : s.points, levels: s.levels || {}, days: s.days || [], daily: s.daily || {}, played: s.played || {} };
@@ -449,7 +463,7 @@ function render() {
   $('cover').hidden = !(game && paused);
   $('dateText').textContent = showDate(dateKey());
   $('modeText').textContent = !game ? '尚未開始'
-    : game.slot === 'daily' ? '每日一題' + (game.date === dateKey() ? '' : ' ' + showDate(game.date).slice(5))
+    : game.slot === 'daily' ? '日曆挑戰 ' + showDate(game.date).slice(5) + '・' + LEVELS[game.level].name
     : LEVELS[game.level].name;
   $('errors').textContent = (game ? game.errors : 0) + '/' + MAX_ERRORS;
   $('todayCount').textContent = (user ? todayPlayed() : 0) + '/' + MAX_PER_DAY;
@@ -471,7 +485,7 @@ function render() {
     padButtons[d].setAttribute('aria-label', '數字 ' + d + (visible ? '，剩 ' + left + ' 個' : ''));
   }
   $('btnLevel').textContent = '難度：' + LEVELS[currentLevel()].name;
-  $('btnDaily').textContent = onTodaysDaily() ? '一般棋局' : '每日一題';
+  $('btnDaily').textContent = '日曆挑戰';
   renderTimer();
 }
 function renderTimer() { $('timer').textContent = formatTime(game ? game.elapsed : 0); }
@@ -658,25 +672,29 @@ function activate(g, startPaused) {
   paused = game.status === 'playing' && (startPaused || document.hidden);
   lastTick = Date.now();
   $('coverText').textContent = LEVELS[game.level].name + '・已用時間 ' + formatTime(game.elapsed);
-  store.set(userKey('last'), game.slot);
+  store.set(userKey('last'), game.slot === 'daily' ? 'daily:' + game.date : 'normal');
   saveGame();
   render();
   if (game.status === 'lost') showLost();
 }
-function newGame(level, daily = false) {
-  if (todayPlayed() >= MAX_PER_DAY) {
+function newGame(level, dailyDate = null) {
+  if ((!dailyDate || dailyDate === dateKey()) && todayPlayed() >= MAX_PER_DAY) {
     openModal({
-      title: '今日已玩滿 ' + MAX_PER_DAY + ' 盤',
-      body: '<p>每天最多玩 ' + MAX_PER_DAY + ' 盤，今天的額度用完了，明天再來挑戰。</p>',
-      actions: [{ text: '積分排名', run: showRanking }, { text: '關閉', primary: true }]
+      title: '今日兩盤已完成',
+      body: '<p>今天的 ' + MAX_PER_DAY + ' 盤玩完了，不能玩明天的；可以到日曆選以前的日期繼續玩。</p>',
+      actions: [
+        { text: '開日曆選舊日期', primary: true, run: openCalendar },
+        { text: '積分排名', run: showRanking },
+        { text: '關閉' }
+      ]
     });
     return;
   }
-  const date = dateKey();
-  const made = generate(level, daily ? seededRandom('sudoku-daily-' + date) : Math.random);
-  if (!daily) store.set(userKey('level'), level);
+  const date = dailyDate || dateKey();
+  const made = generate(level, dailyDate ? seededRandom('sudoku-daily-' + date) : Math.random);
+  if (!dailyDate) store.set(userKey('level'), level);
   activate({
-    slot: daily ? 'daily' : 'normal', level, date, status: 'playing',
+    slot: dailyDate ? 'daily' : 'normal', level, date, status: 'playing',
     puzzle: made.puzzle, solution: made.solution, values: made.puzzle.slice(),
     notes: Array(81).fill(0), hinted: Array(81).fill(0), history: [], errors: 0, hints: 0, elapsed: 0
   });
@@ -721,39 +739,59 @@ function chooseLevel() {
   });
   if (resumable) actions.unshift({ text: '繼續一般棋局（' + LEVELS[saved.level].name + ' ' + formatTime(saved.elapsed) + '）', primary: true, run: () => activate(saved) });
   if (game) actions.push({ text: '取消' });
-  else actions.push({ text: '每日一題', primary: true, run: openDaily }, { text: '登出', run: logout });
+  else actions.push({ text: '日曆挑戰', primary: true, run: openCalendar }, { text: '退出遊戲', run: logout });
   openModal({
     title: '選擇難度',
     body: '<p>從簡單開始，每一階完成 3 盤才能進階下一階：簡單 → 中等 → 困難 → 專家。</p>' + (hasProgress(saved) ? '<p>選擇難度會開始新局，並取代尚未完成的一般棋局。</p>' : ''),
     actions, closable: Boolean(game)
   });
 }
-function openDaily() {
-  if (!levelUnlocked('medium')) {
-    const done = loadStats().levels.easy ? loadStats().levels.easy.count : 0;
-    toast('每日一題是中等難度，先完成簡單 ' + done + '/3 盤解鎖');
-    return;
+function openCalendar() {
+  const stats = loadStats(), today = dateKey(), now = new Date();
+  let html = '<div class="calLegend"><span><i style="background:#fff"></i>未玩</span><span><i style="background:#c4d7f3"></i>進行中</span><span><i style="background:#123a7d"></i>已完成</span></div><div class="calMonths">';
+  for (let back = 0; back <= 11; back++) {
+    const base = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    const y = base.getFullYear(), m = base.getMonth();
+    html += '<div class="calMonth"><h3>' + y + ' 年 ' + (m + 1) + ' 月</h3><div class="calGrid">'
+      + [...'日一二三四五六'].map(w => '<span class="w">' + w + '</span>').join('')
+      + '<span></span>'.repeat(base.getDay());
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = dateKey(new Date(y, m, d));
+      if (key > today) { html += '<button type="button" class="calDay future" disabled>' + d + '</button>'; continue; }
+      const cls = stats.daily[key] ? 'done' : loadDailyGame(key) ? 'progress' : '';
+      html += '<button type="button" class="calDay ' + cls + (key === today ? ' today' : '') + '" data-date="' + key + '">' + d + '</button>';
+    }
+    html += '</div></div>';
   }
-  const today = dateKey(), saved = loadGame('daily');
-  if (saved && saved.date === today) return activate(saved);
-  const done = loadStats().daily[today];
-  if (!done) return newGame('medium', true);
+  html += '</div><p>過去一年每一天都有一盤，中等或困難隨機，全部可以選；只有未來的日期不能先玩。今日兩盤玩完後，就選以前的日期繼續玩。</p>';
   openModal({
-    title: '今天的題目已完成',
-    body: '<p>完成時間 ' + formatTime(done.time) + '。可以再玩一次，但不會重複計入統計。</p>',
+    title: '日曆挑戰',
+    body: html,
+    actions: [{ text: '關閉', primary: true }],
+    closable: Boolean(game)
+  });
+  document.querySelectorAll('.calDay[data-date]').forEach(el =>
+    el.addEventListener('click', () => { closeModal(); openDailyDate(el.dataset.date); }));
+}
+function openDailyDate(date) {
+  if (date > dateKey()) return toast('未來的日期不能先玩');
+  const level = dailyLevel(date);
+  const saved = loadDailyGame(date);
+  if (saved) return activate(saved);
+  const done = loadStats().daily[date];
+  if (!done) return newGame(level, date);
+  openModal({
+    title: showDate(date) + ' 已完成',
+    body: '<p>' + LEVELS[level].name + '盤，完成時間 ' + formatTime(done.time) + '。可以重玩，但不重複給積分，也不佔今日兩盤額度。</p>',
     actions: [
-      { text: '再玩一次', primary: true, run: () => newGame('medium', true) },
-      { text: '返回', run: () => { if (!game) chooseLevel(); } }
+      { text: '重玩這一盤', primary: true, run: () => newGame(level, date) },
+      { text: '回日曆', run: openCalendar },
+      { text: '關閉' }
     ],
     closable: Boolean(game)
   });
 }
-function switchDaily() {
-  if (!onTodaysDaily()) return openDaily();
-  const saved = loadGame('normal');
-  if (saved) activate(saved); else chooseLevel();
-}
-
 function lose() {
   advanceClock();
   game.status = 'lost';
@@ -789,12 +827,13 @@ function revive() {
 function win() {
   advanceClock();
   game.status = 'won';
-  store.remove(userKey('game:' + game.slot));
+  store.remove(userKey(gameKey(game)));
 
   const stats = loadStats(), today = dateKey(), time = game.elapsed;
   const replay = game.slot === 'daily' && Boolean(stats.daily[game.date]);
+  const countsToday = !(game.slot === 'daily' && game.date < today);
   let record = false, gained = 0;
-  stats.played[today] = (stats.played[today] || 0) + 1;
+  if (countsToday) stats.played[today] = (stats.played[today] || 0) + 1;
   if (!replay) {
     const level = stats.levels[game.level] || { count: 0, best: null };
     record = level.best === null || time < level.best;
@@ -811,18 +850,21 @@ function win() {
   render();
   openModal({
     title: '恭喜完成！',
-    body: '<p>' + (game.slot === 'daily' ? '每日一題 ' + showDate(game.date) : LEVELS[game.level].name + '難度')
+    body: '<p>' + (game.slot === 'daily' ? '日曆挑戰 ' + showDate(game.date) + '・' + LEVELS[game.level].name : LEVELS[game.level].name + '難度')
       + (replay ? '（重玩，不計入統計）' : record ? '，' + LEVELS[game.level].name + '最佳時間！' : '') + '</p>'
       + '<div class="figures"><div><strong>' + formatTime(time) + '</strong>時間</div><div><strong>' + game.errors
       + '</strong>錯誤</div><div><strong>' + game.hints + '</strong>提示</div></div>'
       + (replay ? '' : '<p>本局積分 <strong>+' + gained + '</strong>，累計 <strong>' + stats.points + '</strong> 分</p>')
-      + '<p>今日已完成 ' + stats.played[today] + '/' + MAX_PER_DAY + ' 盤' + (stats.played[today] >= MAX_PER_DAY ? '，額度用完，明天再來' : '') + '</p>'
+      + '<p>今日已完成 ' + (stats.played[today] || 0) + '/' + MAX_PER_DAY + ' 盤' + ((stats.played[today] || 0) >= MAX_PER_DAY ? '，今天的玩完了，可以選以前的日期繼續玩' : '') + '</p>'
       + (!replay && game.level !== 'expert' && stats.levels[game.level].count === 3
         ? '<p>🎉 已完成' + LEVELS[game.level].name + ' 3 盤，解鎖' + LEVELS[LEVEL_ORDER[LEVEL_ORDER.indexOf(game.level) + 1]].name + '難度！</p>' : ''),
     actions: [
-      { text: '再來一局', primary: true, run: () => { if (loadGame('normal')) chooseLevel(); else newGame(currentLevel()); } },
+      ...((stats.played[today] || 0) >= MAX_PER_DAY
+        ? [{ text: '開日曆選舊日期', primary: true, run: openCalendar }]
+        : [{ text: '再來一局', primary: true, run: () => { if (loadGame('normal')) chooseLevel(); else newGame(currentLevel()); } }]),
       { text: '查看統計', run: showStats },
       { text: '積分排名', run: showRanking },
+      ...(game.slot === 'daily' ? [{ text: '回日曆', run: openCalendar }] : []),
       { text: '看完成的棋盤' }
     ]
   });
@@ -864,8 +906,8 @@ function showStats() {
     body: '<div class="figures"><div><strong>' + s.points + '</strong>累計積分</div><div><strong>' + s.total + '</strong>總完成數</div><div><strong>' + run.current
       + '</strong>連續天數</div><div><strong>' + run.best + '</strong>最長連續</div></div>'
       + '<h3>各難度</h3><table><thead><tr><th>難度</th><th>完成</th><th>最佳時間</th></tr></thead><tbody>' + rows + '</tbody></table>'
-      + '<h3>每日一題：' + y + ' 年 ' + (m + 1) + ' 月（累計 ' + dates.length + ' 題）</h3><div class="cal">' + cal + '</div>'
-      + (recent ? '<table><thead><tr><th>最近紀錄</th><th>時間</th><th>錯誤</th><th>提示</th></tr></thead><tbody>' + recent + '</tbody></table>' : '<p>還沒有每日一題的完成紀錄。</p>'),
+      + '<h3>日曆挑戰：' + y + ' 年 ' + (m + 1) + ' 月（累計 ' + dates.length + ' 題）</h3><div class="cal">' + cal + '</div>'
+      + (recent ? '<table><thead><tr><th>最近紀錄</th><th>時間</th><th>錯誤</th><th>提示</th></tr></thead><tbody>' + recent + '</tbody></table>' : '<p>還沒有日曆挑戰的完成紀錄。</p>'),
     actions: [{ text: '關閉', primary: true }]
   });
 }
@@ -899,8 +941,9 @@ function enterApp(name) {
   $('app').hidden = false;
   const nick = getNickname(name);
   $('userName').textContent = nick ? nick + '（' + name + '）' : name;
-  const last = store.get(userKey('last')) === 'daily' ? 'daily' : 'normal';
-  const saved = loadGame(last) || loadGame(last === 'daily' ? 'normal' : 'daily');
+  const last = store.get(userKey('last'));
+  const saved = (typeof last === 'string' && last.startsWith('daily:') ? loadDailyGame(last.slice(6)) : loadGame('normal'))
+    || loadGame('normal');
   if (saved) activate(saved, true);
   else { render(); chooseLevel(); }
 }
@@ -964,7 +1007,7 @@ bind('btnPause', () => setPaused(!paused));
 bind('btnResume', () => setPaused(false));
 bind('btnNew', askNew);
 bind('btnLevel', chooseLevel);
-bind('btnDaily', switchDaily);
+bind('btnDaily', openCalendar);
 bind('btnStats', showStats);
 bind('btnRank', showRanking);
 bind('btnLogout', logout);
