@@ -76,6 +76,7 @@ header button:hover { background: var(--soft); }
 .cell.sel { background: var(--sel); }
 .cell.wrong.sel { background: #f5bcc3; }
 .cell:focus-visible { outline-offset: -3px; }
+.cell.flash { background: #123a7d !important; color: #fff !important; transition: background .15s; }
 .notes { width: 100%; height: 100%; padding: 1px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); font-size: calc(var(--board) / 9 * .27); color: #4d5f7a; font-weight: 500; }
 .notes span { display: grid; place-items: center; line-height: 1; }
 .notes .hit { color: var(--blue-dark); font-weight: 800; }
@@ -175,7 +176,7 @@ th:first-child, td:first-child { text-align: left; }
     <h1>賢人數獨</h1><span id="userName"></span>
     <button id="btnStats" type="button">統計</button>
     <button id="btnRank" type="button">排名</button>
-    <button id="btnLogout" type="button">切換生肖</button>
+    <button id="btnLogout" type="button">退出遊戲</button>
   </header>
   <div class="info">
     <div><span id="dateText"></span><strong id="modeText"></strong></div>
@@ -568,6 +569,12 @@ function place(i, d, hinted) {
 }
 const locked = i => game.puzzle[i] || game.hinted[i];
 
+function flashDigit(d) {
+  if (digitsLeft(d) !== 0) return;
+  cells.forEach((el, i) => { if (game.values[i] === d) el.classList.add('flash'); });
+  toast('數字 ' + d + ' 九個全部填完了');
+  setTimeout(() => cells.forEach(el => el.classList.remove('flash')), 900);
+}
 function enter(d) {
   if (!canPlay()) return;
   if (selected < 0) return toast('請先選取一個格子');
@@ -578,11 +585,16 @@ function enter(d) {
     change([i], () => { game.notes[i] ^= 1 << d; });
   } else {
     if (game.values[i] === d) return;
-    if (!place(i, d, false)) {
+    const correct = place(i, d, false);
+    if (!correct) {
       game.errors++;
       if (game.errors >= MAX_ERRORS) return lose();
     }
     if (isSolved()) return win();
+    saveGame();
+    render();
+    if (correct) flashDigit(d);
+    return;
   }
   saveGame();
   render();
@@ -617,10 +629,12 @@ function hint() {
   }
   game.hints++;
   toast('第 ' + game.hints + ' 次提示，扣 ' + HINT_COSTS[game.hints - 1] + ' 分');
-  place(selected, game.solution[selected], true);
+  const d = game.solution[selected];
+  place(selected, d, true);
   if (isSolved()) return win();
   saveGame();
   render();
+  flashDigit(d);
 }
 function toggleNotes() {
   if (!canPlay()) return;
@@ -907,8 +921,16 @@ function showLogin() {
 }
 const fillNickname = () => {
   const zodiac = $('account').value, code = $('code').value;
-  $('nickname').value = USERS.includes(zodiac) && /^[A-H]$/.test(code) ? getNickname(zodiac + '-' + code) : '';
+  if (!USERS.includes(zodiac) || !/^[A-H]$/.test(code)) return;
+  const saved = getNickname(zodiac + '-' + code);
+  if (saved) $('nickname').value = saved;
 };
+$('nickname').addEventListener('input', () => {
+  const zodiac = $('account').value, code = $('code').value;
+  if (!USERS.includes(zodiac) || !/^[A-H]$/.test(code)) return;
+  const nick = $('nickname').value.trim().slice(0, 12);
+  if (nick) store.set(zodiac + '-' + code + ':nickname', nick);
+});
 $('account').addEventListener('change', fillNickname);
 $('code').addEventListener('change', fillNickname);
 $('loginForm').addEventListener('submit', e => {
