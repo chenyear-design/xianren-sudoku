@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f66c9">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="賢人數獨">
+<title>賢人數獨</title>
+<style>
+:root {
+  --bg: #f3f6fb; --card: #fff; --ink: #22324a; --muted: #5f7089; --line: #c3cedd; --bold: #3b4f6d;
+  --blue: #2f66c9; --blue-dark: #2553a8; --soft: #e3ebf7; --peer: #e9eff8; --same: #c4d7f3; --sel: #a9c8f5;
+  --red: #cf2f3f; --red-bg: #fbdfe2; --green: #1d7f5b;
+  --board: min(100vw - 16px, 480px, max(340px, 100dvh - 292px));
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink);
+  font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid #7fa9ec; outline-offset: 1px; }
+.btn { min-height: 46px; padding: 10px 16px; border-radius: 12px; background: var(--soft); color: var(--blue-dark); font-weight: 600; }
+.btn:hover { background: #d5e1f3; }
+.btn.primary { background: var(--blue); color: #fff; }
+.btn.primary:hover { background: var(--blue-dark); }
+
+/* 登入 */
+#login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+#loginForm { width: 100%; max-width: 360px; background: var(--card); padding: 32px 24px; border-radius: 20px; box-shadow: 0 6px 28px #2a45701a; }
+#loginForm h1 { margin: 0 0 4px; font-size: 32px; text-align: center; }
+#loginForm > p:first-of-type { margin: 0 0 24px; text-align: center; color: var(--muted); }
+#loginForm label { display: block; margin-bottom: 16px; font-weight: 600; font-size: 15px; }
+#loginForm select, #loginForm input { display: block; width: 100%; margin-top: 6px; padding: 12px; font-size: 17px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; }
+#loginForm .btn { width: 100%; font-size: 17px; }
+#loginError { min-height: 1.5em; margin: 0 0 8px; color: var(--red); font-size: 15px; }
+
+/* 遊戲 */
+#app { width: 100%; max-width: 496px; margin: 0 auto; padding: max(6px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+header h1 { margin: 0; font-size: 24px; }
+#userName { color: var(--muted); font-size: 15px; margin-right: auto; }
+header button { min-height: 40px; padding: 6px 12px; border-radius: 10px; color: var(--blue-dark); font-weight: 600; font-size: 15px; }
+header button:hover { background: var(--soft); }
+.info { display: flex; justify-content: space-between; align-items: center; width: var(--board); margin: 0 auto 6px; min-height: 40px; font-size: 14px; color: var(--muted); }
+.info > div { line-height: 1.35; }
+.info strong { display: block; color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+.info > :nth-child(2) { text-align: center; }
+.info > :nth-child(3) { text-align: right; }
+#errors.bad { color: var(--red); }
+#boardWrap { position: relative; width: var(--board); height: var(--board); margin: 0 auto; }
+#board { width: 100%; height: 100%; display: grid; grid-template: repeat(9, minmax(0, 1fr)) / repeat(9, minmax(0, 1fr)); border: 2px solid var(--bold); border-radius: 6px; overflow: hidden; background: var(--card); }
+.cell {
+  min-width: 0; min-height: 0; padding: 0; background: var(--card); border: 0 solid var(--line); border-width: 0 1px 1px 0;
+  font-size: calc(var(--board) / 9 * .64); line-height: 1; display: grid; place-items: center; color: var(--blue); user-select: none; -webkit-user-select: none;
+}
+.cell.r3 { border-right: 2px solid var(--bold); }
+.cell.b3 { border-bottom: 2px solid var(--bold); }
+.cell.r9 { border-right: 0; }
+.cell.b9 { border-bottom: 0; }
+.cell.given { color: var(--ink); font-weight: 600; }
+.cell.hinted { color: var(--green); }
+.cell.peer { background: var(--peer); }
+.cell.same { background: var(--same); }
+.cell.wrong { color: var(--red); background: var(--red-bg); }
+.cell.sel { background: var(--sel); }
+.cell.wrong.sel { background: #f5bcc3; }
+.cell:focus-visible { outline-offset: -3px; }
+.notes { width: 100%; height: 100%; padding: 1px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); font-size: calc(var(--board) / 9 * .27); color: #4d5f7a; font-weight: 500; }
+.notes span { display: grid; place-items: center; line-height: 1; }
+.notes .hit { color: var(--blue-dark); font-weight: 800; }
+#cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #eaf0f9; border: 2px solid var(--bold); border-radius: 6px; text-align: center; }
+#cover h2 { margin: 0; font-size: 26px; }
+#cover p { margin: 0; color: var(--muted); }
+.tools, .games { display: grid; gap: 6px; width: var(--board); margin: 8px auto 0; }
+.tools { grid-template-columns: repeat(5, 1fr); }
+.tools button { min-height: 52px; padding: 3px 0; border-radius: 12px; font-size: 14px; color: #40536f; line-height: 1.25; }
+.tools button:hover:not(:disabled) { background: var(--soft); }
+.tools svg { display: block; margin: 0 auto 2px; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tools button:disabled { opacity: .4; }
+#btnNotes[aria-pressed=true] { background: var(--blue); color: #fff; }
+#pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; width: var(--board); margin: 8px auto 0; }
+#pad button { height: 58px; padding: 0; border-radius: 10px; background: var(--card); box-shadow: 0 1px 4px #2a457026; color: var(--blue); font-size: 30px; line-height: 1; }
+#pad button small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+#pad button:hover:not(:disabled) { background: var(--soft); }
+#pad button:active:not(:disabled) { background: var(--same); }
+#pad button:disabled { opacity: .35; box-shadow: none; }
+.games { grid-template-columns: repeat(3, 1fr); }
+.games .btn { min-height: 44px; padding: 6px 4px; font-size: 15px; }
+
+/* 對話框 */
+dialog { width: calc(100% - 32px); max-width: 400px; max-height: calc(100dvh - 32px); overflow: auto; padding: 24px 20px 20px; border: 0; border-radius: 20px; color: var(--ink); background: var(--card); box-shadow: 0 12px 48px #1c2f4d40; }
+dialog::backdrop { background: #22324a80; }
+dialog h2 { margin: 0 0 10px; font-size: 23px; text-align: center; }
+dialog h3 { margin: 20px 0 8px; font-size: 16px; }
+dialog p { margin: 0 0 12px; line-height: 1.6; text-align: center; color: var(--muted); }
+#actions { display: grid; gap: 8px; margin-top: 16px; }
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.figures div { padding: 12px 4px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 14px; }
+.figures strong { display: block; color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 4px; border-bottom: 1px solid #e2e8f1; text-align: right; font-weight: 400; }
+thead th { color: var(--muted); font-size: 14px; }
+th:first-child, td:first-child { text-align: left; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 14px; margin-bottom: 10px; }
+.cal span { padding: 6px 0; border-radius: 8px; }
+.cal .w { color: var(--muted); }
+.cal .done { background: var(--blue); color: #fff; font-weight: 700; }
+.cal .today { box-shadow: inset 0 0 0 2px var(--blue); }
+#toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 12px; background: #22324a; color: #fff; font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#toast.on { opacity: 1; }
+
+/* 手機橫式：棋盤在左、操作在右 */
+@media (orientation: landscape) and (max-height: 580px) and (min-width: 560px) {
+  :root { --board: min(100dvh - 16px, 54vw); }
+  #app { max-width: 960px; display: grid; grid-template-columns: var(--board) minmax(0, 1fr); column-gap: 16px; align-content: start; }
+  #boardWrap { grid-column: 1; grid-row: 1 / span 6; margin: 0; }
+  header, .info, .tools, #pad, .games { grid-column: 2; width: 100%; }
+  .tools button { min-height: 46px; }
+  #pad button { height: 48px; font-size: 25px; }
+}
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+</style>
+</head>
+<body>
+
+<main id="login" hidden>
+  <form id="loginForm" autocomplete="on">
+    <h1>賢人數獨</h1>
+    <p>選生肖和代號，即可接續你的棋局</p>
+    <label>我是屬<select id="account" name="username">
+      <option value="">請選擇生肖</option>
+      <option value="屬鼠">鼠</option>
+      <option value="屬牛">牛</option>
+      <option value="屬虎">虎</option>
+      <option value="屬兔">兔</option>
+      <option value="屬龍">龍</option>
+      <option value="屬蛇">蛇</option>
+      <option value="屬馬">馬</option>
+      <option value="屬羊">羊</option>
+      <option value="屬猴">猴</option>
+      <option value="屬雞">雞</option>
+      <option value="屬狗">狗</option>
+      <option value="屬豬">豬</option>
+    </select></label>
+    <label>我的代號<select id="code" name="code">
+      <option value="">請選擇代號</option>
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+      <option value="E">E</option>
+      <option value="F">F</option>
+      <option value="G">G</option>
+      <option value="H">H</option>
+    </select></label>
+    <label>暱稱（第一次填，之後自動帶出）<input id="nickname" name="nickname" maxlength="12" placeholder="例如：順德哥" autocomplete="off"></label>
+    <p id="loginError" role="alert"></p>
+    <button class="btn primary" type="submit">開始遊戲</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <header>
+    <h1>賢人數獨</h1><span id="userName"></span>
+    <button id="btnStats" type="button">統計</button>
+    <button id="btnRank" type="button">排名</button>
+    <button id="btnLogout" type="button">切換生肖</button>
+  </header>
+  <div class="info">
+    <div><span id="dateText"></span><strong id="modeText"></strong></div>
+    <div>錯誤<strong id="errors">0/3</strong></div>
+    <div>時間<strong id="timer">00:00</strong></div>
+    <div>今日<strong id="todayCount">0/2</strong></div>
+  </div>
+  <div id="boardWrap">
+    <div id="board" role="group" aria-label="數獨棋盤"></div>
+    <div id="cover" hidden>
+      <h2>暫停中</h2><p id="coverText"></p>
+      <button id="btnResume" class="btn primary" type="button">繼續遊戲</button>
+    </div>
+  </div>
+  <div class="tools">
+    <button id="btnUndo" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/></svg>復原</button>
+    <button id="btnErase" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 14 9-9 7 7-8 8H9zM9 9l7 7M12 20h8"/></svg>清除</button>
+    <button id="btnNotes" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-5L16 4l4 4L9 19zM13 7l4 4"/></svg><span id="notesText">筆記 關</span></button>
+    <button id="btnHint" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M9 15a6.5 6.5 0 1 1 6 0v3H9z"/></svg><span id="hintText">提示</span></button>
+    <button id="btnPause" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="pauseIcon" d="M8 5v14M16 5v14"/></svg><span id="pauseText">暫停</span></button>
+  </div>
+  <div id="pad"></div>
+  <div class="games">
+    <button id="btnNew" class="btn" type="button">新局</button>
+    <button id="btnLevel" class="btn" type="button">難度</button>
+    <button id="btnDaily" class="btn" type="button">每日一題</button>
+  </div>
+</main>
+
+<dialog id="modal" aria-labelledby="modalTitle"><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="actions"></div></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+
+/* ---------- 常數與工具 ---------- */
+const USERS = ['屬鼠', '屬牛', '屬虎', '屬兔', '屬龍', '屬蛇', '屬馬', '屬羊', '屬猴', '屬雞', '屬狗', '屬豬'];
+const LEVELS = {
+  easy: { name: '簡單', holes: 36, points: 100 },
+  medium: { name: '中等', holes: 44, points: 200 },
+  hard: { name: '困難', holes: 50, points: 300 },
+  expert: { name: '專家', holes: 55, points: 500 }
+};
+const MAX_ERRORS = 3;
+const MAX_HINTS = 4;
+const START_POINTS = 200;
+const MAX_PER_DAY = 2;
+const HINT_COSTS = [10, 20, 40, 80];
+const hintCost = n => HINT_COSTS.slice(0, n).reduce((a, b) => a + b, 0);
+const $ = id => document.getElementById(id);
+const pad2 = n => String(n).padStart(2, '0');
+const dateKey = (d = new Date()) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+const showDate = key => key.replace(/-/g, '/');
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600);
+  return (h ? h + ':' : '') + pad2(Math.floor(s / 60) % 60) + ':' + pad2(s % 60);
+}
+
+/* ---------- 題目產生器 ---------- */
+const ROW = [], COL = [], BOX = [], PEERS = [];
+for (let i = 0; i < 81; i++) {
+  ROW[i] = Math.floor(i / 9);
+  COL[i] = i % 9;
+  BOX[i] = Math.floor(ROW[i] / 3) * 3 + Math.floor(COL[i] / 3);
+}
+for (let i = 0; i < 81; i++) {
+  PEERS[i] = [];
+  for (let j = 0; j < 81; j++) {
+    if (i !== j && (ROW[i] === ROW[j] || COL[i] === COL[j] || BOX[i] === BOX[j])) PEERS[i].push(j);
+  }
+}
+const BITS = Array.from({ length: 512 }, (_, m) => { let c = 0; while (m) { m &= m - 1; c++; } return c; });
+
+function seededRandom(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {
+    h = (h + 0x6D2B79F5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(list, rnd) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/* 回溯求解（每次挑候選最少的格）。回傳找到的解數，最多數到 limit；
+   limit 為 1 時，grid 會留下找到的解；其餘情況還原。 */
+function solve(grid, limit, rnd) {
+  const r = Array(9).fill(0), c = Array(9).fill(0), b = Array(9).fill(0);
+  for (let i = 0; i < 81; i++) {
+    if (!grid[i]) continue;
+    const bit = 1 << (grid[i] - 1);
+    r[ROW[i]] |= bit; c[COL[i]] |= bit; b[BOX[i]] |= bit;
+  }
+  let found = 0;
+  (function step() {
+    let best = -1, mask = 0, fewest = 10;
+    for (let i = 0; i < 81; i++) {
+      if (grid[i]) continue;
+      const m = 511 & ~(r[ROW[i]] | c[COL[i]] | b[BOX[i]]);
+      if (BITS[m] < fewest) {
+        fewest = BITS[m]; best = i; mask = m;
+        if (fewest < 2) break;
+      }
+    }
+    if (best < 0) { found++; return; }
+    const digits = [];
+    for (let d = 1; d <= 9; d++) if (mask & (1 << (d - 1))) digits.push(d);
+    if (rnd) shuffle(digits, rnd);
+    for (const d of digits) {
+      const bit = 1 << (d - 1);
+      grid[best] = d; r[ROW[best]] |= bit; c[COL[best]] |= bit; b[BOX[best]] |= bit;
+      step();
+      if (found >= limit && limit === 1) return;
+      grid[best] = 0; r[ROW[best]] ^= bit; c[COL[best]] ^= bit; b[BOX[best]] ^= bit;
+      if (found >= limit) return;
+    }
+  })();
+  return found;
+}
+
+/* 先產生完整解再逐格挖空；每挖一格都確認仍是唯一解，否則填回。 */
+function generate(level, rnd = Math.random) {
+  const target = LEVELS[level].holes;
+  let best = null;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const solution = Array(81).fill(0);
+    solve(solution, 1, rnd);
+    const puzzle = solution.slice();
+    let holes = 0;
+    for (const i of shuffle([...puzzle.keys()], rnd)) {
+      if (holes === target) break;
+      puzzle[i] = 0;
+      if (solve(puzzle, 2) === 1) holes++;
+      else puzzle[i] = solution[i];
+    }
+    if (!best || holes > best.holes) best = { puzzle, solution, holes };
+    if (holes === target) break;
+  }
+  return best;
+}
+
+/* ---------- 儲存（每個帳號各自的 key） ---------- */
+const PREFIX = 'sudoku:v1:';
+const store = {
+  get(key) {
+    try { return JSON.parse(localStorage.getItem(PREFIX + key)); } catch (e) { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); }
+    catch (e) { toast('無法儲存進度，請檢查瀏覽器的儲存設定'); }
+  },
+  remove(key) {
+    try { localStorage.removeItem(PREFIX + key); } catch (e) { /* 無法使用儲存空間時略過 */ }
+  }
+};
+const userKey = name => user + ':' + name;
+
+/* 一般棋局與每日一題各有一個存檔，切換時互不覆蓋 */
+function loadGame(slot) {
+  const g = store.get(userKey('game:' + slot));
+  const ok = g && LEVELS[g.level] && ['puzzle', 'solution', 'values', 'notes', 'hinted'].every(k => Array.isArray(g[k]) && g[k].length === 81)
+    && Array.isArray(g.history) && ['errors', 'hints', 'elapsed'].every(k => Number.isFinite(g[k]));
+  return ok ? g : null;
+}
+function saveGame() {
+  if (!user || !game || game.status === 'won') return;
+  store.set(userKey('game:' + game.slot), game);
+}
+function loadStats() {
+  const s = store.get(userKey('stats')) || {};
+  return { total: s.total || 0, points: s.points === undefined ? START_POINTS : s.points, levels: s.levels || {}, days: s.days || [], daily: s.daily || {}, played: s.played || {} };
+}
+
+const todayPlayed = () => loadStats().played[dateKey()] || 0;
+const getNickname = name => store.get(name + ':nickname') || '';
+const escapeHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- 狀態 ---------- */
+let user = null, game = null, selected = -1, notesOn = false;
+let paused = false, pausedByModal = false, lastTick = 0, ticks = 0;
+let lastTapCell = -1, lastTapTime = 0;
+const canPlay = () => Boolean(game) && game.status === 'playing' && !paused;
+
+/* ---------- 棋盤畫面 ---------- */
+const cells = [];
+for (let i = 0; i < 81; i++) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.addEventListener('click', () => {
+    select(i);
+    const now = Date.now();
+    if (i === lastTapCell && now - lastTapTime < 400) {
+      lastTapCell = -1; lastTapTime = 0;
+      toggleNotes();
+      toast(notesOn ? '筆記模式 開' : '筆記模式 關');
+    } else { lastTapCell = i; lastTapTime = now; }
+  });
+  $('board').append(el);
+  cells.push(el);
+}
+const padButtons = [];
+for (let d = 1; d <= 9; d++) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.innerHTML = d + '<small></small>';
+  el.addEventListener('click', () => enter(d));
+  $('pad').append(el);
+  padButtons[d] = el;
+}
+
+function digitsLeft(d) {
+  let n = 9;
+  for (let i = 0; i < 81; i++) if (game.values[i] === d && game.solution[i] === d) n--;
+  return n;
+}
+
+function render() {
+  const visible = Boolean(game) && !paused;
+  const selValue = visible && selected >= 0 ? game.values[selected] : 0;
+  cells.forEach((el, i) => {
+    const cls = ['cell'];
+    if (COL[i] === 8) cls.push('r9'); else if (COL[i] % 3 === 2) cls.push('r3');
+    if (ROW[i] === 8) cls.push('b9'); else if (ROW[i] % 3 === 2) cls.push('b3');
+    let label = '第 ' + (ROW[i] + 1) + ' 列第 ' + (COL[i] + 1) + ' 行';
+    el.textContent = '';
+    if (visible) {
+      const v = game.values[i], wrong = v && v !== game.solution[i];
+      if (game.puzzle[i]) cls.push('given');
+      else if (game.hinted[i]) cls.push('hinted');
+      if (selected >= 0 && i !== selected) {
+        if (selValue && v === selValue) cls.push('same');
+        else if (PEERS[selected].includes(i)) cls.push('peer');
+      }
+      if (wrong) cls.push('wrong');
+      if (i === selected) cls.push('sel');
+      if (v) {
+        el.textContent = v;
+        label += '，' + v + (game.puzzle[i] ? '，題目' : wrong ? '，錯誤' : '');
+      } else if (game.notes[i]) {
+        const box = document.createElement('span');
+        box.className = 'notes';
+        const list = [];
+        for (let d = 1; d <= 9; d++) {
+          const s = document.createElement('span');
+          if (game.notes[i] & (1 << d)) {
+            s.textContent = d;
+            list.push(d);
+            if (d === selValue) s.className = 'hit';
+          }
+          box.append(s);
+        }
+        el.append(box);
+        label += '，筆記 ' + list.join('、');
+      } else label += '，空格';
+    }
+    el.className = cls.join(' ');
+    el.setAttribute('aria-label', label);
+    el.setAttribute('aria-pressed', String(visible && i === selected));
+    el.tabIndex = i === Math.max(selected, 0) ? 0 : -1;
+  });
+
+  const active = canPlay();
+  $('cover').hidden = !(game && paused);
+  $('dateText').textContent = showDate(dateKey());
+  $('modeText').textContent = !game ? '尚未開始'
+    : game.slot === 'daily' ? '每日一題' + (game.date === dateKey() ? '' : ' ' + showDate(game.date).slice(5))
+    : LEVELS[game.level].name;
+  $('errors').textContent = (game ? game.errors : 0) + '/' + MAX_ERRORS;
+  $('todayCount').textContent = (user ? todayPlayed() : 0) + '/' + MAX_PER_DAY;
+  $('errors').className = game && game.errors ? 'bad' : '';
+  $('btnUndo').disabled = !active || !game.history.length;
+  $('btnErase').disabled = !active;
+  $('btnNotes').disabled = !active;
+  $('btnNotes').setAttribute('aria-pressed', String(notesOn));
+  $('notesText').textContent = notesOn ? '筆記 開' : '筆記 關';
+  $('btnHint').disabled = !active || game.hints >= MAX_HINTS;
+  $('hintText').textContent = '提示 剩' + Math.max(0, MAX_HINTS - (game ? game.hints : 0));
+  $('btnPause').disabled = !game || game.status !== 'playing';
+  $('pauseText').textContent = paused ? '繼續' : '暫停';
+  $('pauseIcon').setAttribute('d', paused ? 'M8 5v14l11-7z' : 'M8 5v14M16 5v14');
+  for (let d = 1; d <= 9; d++) {
+    const left = game ? digitsLeft(d) : 9;
+    padButtons[d].disabled = !active || left === 0;
+    padButtons[d].lastChild.textContent = visible ? left : '';
+    padButtons[d].setAttribute('aria-label', '數字 ' + d + (visible ? '，剩 ' + left + ' 個' : ''));
+  }
+  $('btnLevel').textContent = '難度：' + LEVELS[currentLevel()].name;
+  $('btnDaily').textContent = onTodaysDaily() ? '一般棋局' : '每日一題';
+  renderTimer();
+}
+function renderTimer() { $('timer').textContent = formatTime(game ? game.elapsed : 0); }
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 2400);
+}
+
+/* ---------- 對話框（開啟時自動暫停，關閉後恢復） ---------- */
+let modalClosable = true;
+function openModal({ title, body = '', actions, closable = true }) {
+  if (canPlay()) { pausedByModal = true; setPaused(true); }
+  modalClosable = closable;
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = body;
+  $('actions').replaceChildren(...actions.map(a => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'btn' + (a.primary ? ' primary' : '');
+    el.textContent = a.text;
+    el.addEventListener('click', () => { closeModal(); if (a.run) a.run(); });
+    return el;
+  }));
+  if (!$('modal').open) $('modal').showModal();
+  $('modal').scrollTop = 0;
+}
+function closeModal() {
+  if ($('modal').open) $('modal').close();
+  if (pausedByModal) { pausedByModal = false; setPaused(false); }
+}
+$('modal').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); if (modalClosable) closeModal(); }
+});
+$('modal').addEventListener('cancel', e => { e.preventDefault(); if (modalClosable) closeModal(); });
+$('modal').addEventListener('click', e => {
+  if (e.target !== $('modal') || !modalClosable) return;
+  const r = $('modal').getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeModal();
+});
+
+/* ---------- 計時與暫停 ---------- */
+function advanceClock() {
+  const now = Date.now();
+  // 單次最多計 2 秒：裝置休眠或時鐘跳動不會灌進遊戲時間
+  if (canPlay()) game.elapsed += Math.min(Math.max(now - lastTick, 0), 2000);
+  lastTick = now;
+}
+function setPaused(value) {
+  if (!game || game.status !== 'playing') return;
+  advanceClock();
+  paused = value;
+  $('coverText').textContent = LEVELS[game.level].name + '・已用時間 ' + formatTime(game.elapsed);
+  saveGame();
+  render();
+}
+setInterval(() => {
+  if (!canPlay()) return;
+  advanceClock();
+  renderTimer();
+  if (++ticks % 20 === 0) saveGame();
+}, 250);
+function autoPause() {
+  if (!game) return;
+  pausedByModal = false; // 離開過分頁後，要由玩家自己按繼續
+  if (canPlay()) setPaused(true); else saveGame();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); else render(); });
+window.addEventListener('pagehide', autoPause);
+
+/* ---------- 玩法 ---------- */
+function select(i) {
+  if (!game || paused) return;
+  selected = i;
+  render();
+}
+/* 執行一步並記錄受影響格子的原狀，供復原使用 */
+function change(indexes, apply) {
+  game.history.push(indexes.map(i => [i, game.values[i], game.notes[i], game.hinted[i]]));
+  apply();
+}
+function place(i, d, hinted) {
+  const correct = d === game.solution[i];
+  const affected = correct ? PEERS[i].filter(p => game.notes[p] & (1 << d)) : [];
+  change([i, ...affected], () => {
+    game.values[i] = d;
+    game.notes[i] = 0;
+    game.hinted[i] = hinted ? 1 : 0;
+    affected.forEach(p => { game.notes[p] &= ~(1 << d); });
+  });
+  return correct;
+}
+const locked = i => game.puzzle[i] || game.hinted[i];
+
+function enter(d) {
+  if (!canPlay()) return;
+  if (selected < 0) return toast('請先選取一個格子');
+  const i = selected;
+  if (locked(i) || digitsLeft(d) === 0) return;
+  if (notesOn) {
+    if (game.values[i]) return toast('請先清除數字，再加筆記');
+    change([i], () => { game.notes[i] ^= 1 << d; });
+  } else {
+    if (game.values[i] === d) return;
+    if (!place(i, d, false)) {
+      game.errors++;
+      if (game.errors >= MAX_ERRORS) return lose();
+    }
+    if (isSolved()) return win();
+  }
+  saveGame();
+  render();
+}
+function erase() {
+  if (!canPlay() || selected < 0 || locked(selected)) return;
+  const i = selected;
+  if (!game.values[i] && !game.notes[i]) return;
+  change([i], () => { game.values[i] = 0; game.notes[i] = 0; });
+  saveGame();
+  render();
+}
+function undo() {
+  if (!canPlay() || !game.history.length) return;
+  const step = game.history.pop();
+  for (const [i, value, notes, hinted] of step) {
+    game.values[i] = value; game.notes[i] = notes; game.hinted[i] = hinted;
+  }
+  selected = step[0][0];
+  saveGame();
+  render();
+}
+function hint() {
+  if (!canPlay()) return;
+  if (game.hints >= MAX_HINTS) { toast('這一盤的提示已用完（上限 ' + MAX_HINTS + ' 次）'); return; }
+  const open = i => game.values[i] !== game.solution[i];
+  if (selected < 0 || !open(selected)) {
+    const all = [...game.values.keys()].filter(open);
+    const empty = all.filter(i => !game.values[i]);
+    const from = empty.length ? empty : all;
+    selected = from[Math.floor(Math.random() * from.length)];
+  }
+  game.hints++;
+  toast('第 ' + game.hints + ' 次提示，扣 ' + HINT_COSTS[game.hints - 1] + ' 分');
+  place(selected, game.solution[selected], true);
+  if (isSolved()) return win();
+  saveGame();
+  render();
+}
+function toggleNotes() {
+  if (!canPlay()) return;
+  notesOn = !notesOn;
+  render();
+}
+const isSolved = () => game.values.every((v, i) => v === game.solution[i]);
+
+/* ---------- 開局、切換、結束 ---------- */
+const currentLevel = () => {
+  const saved = user && store.get(userKey('level'));
+  return LEVELS[saved] && levelUnlocked(saved) ? saved : 'easy';
+};
+const onTodaysDaily = () => Boolean(game) && game.slot === 'daily' && game.date === dateKey();
+const hasProgress = g => Boolean(g) && g.status === 'playing' && g.history.length > 0;
+
+function activate(g, startPaused) {
+  if (game && game !== g) { advanceClock(); saveGame(); }
+  game = g;
+  selected = -1; notesOn = false; pausedByModal = false;
+  paused = game.status === 'playing' && (startPaused || document.hidden);
+  lastTick = Date.now();
+  $('coverText').textContent = LEVELS[game.level].name + '・已用時間 ' + formatTime(game.elapsed);
+  store.set(userKey('last'), game.slot);
+  saveGame();
+  render();
+  if (game.status === 'lost') showLost();
+}
+function newGame(level, daily = false) {
+  if (todayPlayed() >= MAX_PER_DAY) {
+    openModal({
+      title: '今日已玩滿 ' + MAX_PER_DAY + ' 盤',
+      body: '<p>每天最多玩 ' + MAX_PER_DAY + ' 盤，今天的額度用完了，明天再來挑戰。</p>',
+      actions: [{ text: '積分排名', run: showRanking }, { text: '關閉', primary: true }]
+    });
+    return;
+  }
+  const date = dateKey();
+  const made = generate(level, daily ? seededRandom('sudoku-daily-' + date) : Math.random);
+  if (!daily) store.set(userKey('level'), level);
+  activate({
+    slot: daily ? 'daily' : 'normal', level, date, status: 'playing',
+    puzzle: made.puzzle, solution: made.solution, values: made.puzzle.slice(),
+    notes: Array(81).fill(0), hinted: Array(81).fill(0), history: [], errors: 0, hints: 0, elapsed: 0
+  });
+}
+function retry() {
+  activate(Object.assign(game, {
+    status: 'playing', values: game.puzzle.slice(), notes: Array(81).fill(0), hinted: Array(81).fill(0),
+    history: [], errors: 0, hints: 0, elapsed: 0
+  }));
+}
+/* 目前或存檔中的一般棋局 */
+const normalGame = () => game && game.slot === 'normal' && game.status !== 'won' ? game : loadGame('normal');
+
+function askNew() {
+  const level = currentLevel();
+  if (!hasProgress(normalGame())) return newGame(level);
+  openModal({
+    title: '開始新局？',
+    body: '<p>尚未完成的一般棋局會被取代，無法找回。</p>',
+    actions: [
+      { text: '開始新局（' + LEVELS[level].name + '）', primary: true, run: () => newGame(level) },
+      { text: '取消' }
+    ]
+  });
+}
+const LEVEL_ORDER = ['easy', 'medium', 'hard', 'expert'];
+function levelUnlocked(k) {
+  if (k === 'easy') return true;
+  const prev = LEVEL_ORDER[LEVEL_ORDER.indexOf(k) - 1];
+  const done = loadStats().levels[prev];
+  return Boolean(done && done.count >= 3);
+}
+function chooseLevel() {
+  const saved = normalGame();
+  const resumable = saved && saved !== game && saved.status === 'playing';
+  const stats = loadStats();
+  const actions = LEVEL_ORDER.map(k => {
+    if (levelUnlocked(k)) return { text: LEVELS[k].name, run: () => newGame(k) };
+    const prev = LEVEL_ORDER[LEVEL_ORDER.indexOf(k) - 1];
+    const done = stats.levels[prev] ? stats.levels[prev].count : 0;
+    return { text: '🔒 ' + LEVELS[k].name + '（先完成' + LEVELS[prev].name + ' ' + done + '/3 盤）', run: () => { toast('完成' + LEVELS[prev].name + ' 3 盤才能進階' + LEVELS[k].name); chooseLevel(); } };
+  });
+  if (resumable) actions.unshift({ text: '繼續一般棋局（' + LEVELS[saved.level].name + ' ' + formatTime(saved.elapsed) + '）', primary: true, run: () => activate(saved) });
+  if (game) actions.push({ text: '取消' });
+  else actions.push({ text: '每日一題', primary: true, run: openDaily }, { text: '登出', run: logout });
+  openModal({
+    title: '選擇難度',
+    body: '<p>從簡單開始，每一階完成 3 盤才能進階下一階：簡單 → 中等 → 困難 → 專家。</p>' + (hasProgress(saved) ? '<p>選擇難度會開始新局，並取代尚未完成的一般棋局。</p>' : ''),
+    actions, closable: Boolean(game)
+  });
+}
+function openDaily() {
+  if (!levelUnlocked('medium')) {
+    const done = loadStats().levels.easy ? loadStats().levels.easy.count : 0;
+    toast('每日一題是中等難度，先完成簡單 ' + done + '/3 盤解鎖');
+    return;
+  }
+  const today = dateKey(), saved = loadGame('daily');
+  if (saved && saved.date === today) return activate(saved);
+  const done = loadStats().daily[today];
+  if (!done) return newGame('medium', true);
+  openModal({
+    title: '今天的題目已完成',
+    body: '<p>完成時間 ' + formatTime(done.time) + '。可以再玩一次，但不會重複計入統計。</p>',
+    actions: [
+      { text: '再玩一次', primary: true, run: () => newGame('medium', true) },
+      { text: '返回', run: () => { if (!game) chooseLevel(); } }
+    ],
+    closable: Boolean(game)
+  });
+}
+function switchDaily() {
+  if (!onTodaysDaily()) return openDaily();
+  const saved = loadGame('normal');
+  if (saved) activate(saved); else chooseLevel();
+}
+
+function lose() {
+  advanceClock();
+  game.status = 'lost';
+  saveGame();
+  render();
+  showLost();
+}
+function showLost() {
+  const cost = LEVELS[game.level].points, balance = loadStats().points;
+  openModal({
+    title: '本局失敗',
+    body: '<p>錯誤已達 ' + MAX_ERRORS + ' 次。用時 ' + formatTime(game.elapsed) + '，提示 ' + game.hints + ' 次。</p>'
+      + '<p>可以重新挑戰這一題，或扣 ' + cost + ' 分（' + LEVELS[game.level].name + '一盤的積分）接著玩，錯誤次數歸零。你目前累計 ' + balance + ' 分。</p>',
+    actions: [
+      { text: '重新挑戰這一題', primary: true, run: retry },
+      { text: balance >= cost ? '扣 ' + cost + ' 分，再給一次機會' : '積分不足（需 ' + cost + ' 分）', run: revive },
+      { text: '選擇難度開新局', run: chooseLevel },
+      { text: '關閉' }
+    ]
+  });
+}
+function revive() {
+  const cost = LEVELS[game.level].points, stats = loadStats();
+  if (stats.points < cost) { toast('積分不足，需要 ' + cost + ' 分'); showLost(); return; }
+  stats.points -= cost;
+  store.set(userKey('stats'), stats);
+  game.status = 'playing';
+  game.errors = 0;
+  saveGame();
+  render();
+  toast('已扣 ' + cost + ' 分，錯誤次數歸零，繼續加油');
+}
+function win() {
+  advanceClock();
+  game.status = 'won';
+  store.remove(userKey('game:' + game.slot));
+
+  const stats = loadStats(), today = dateKey(), time = game.elapsed;
+  const replay = game.slot === 'daily' && Boolean(stats.daily[game.date]);
+  let record = false, gained = 0;
+  stats.played[today] = (stats.played[today] || 0) + 1;
+  if (!replay) {
+    const level = stats.levels[game.level] || { count: 0, best: null };
+    record = level.best === null || time < level.best;
+    if (record) level.best = time;
+    level.count++;
+    stats.levels[game.level] = level;
+    stats.total++;
+    gained = Math.max(Math.round(LEVELS[game.level].points / 2), LEVELS[game.level].points - game.errors * 10 - hintCost(game.hints));
+    stats.points += gained;
+    if (!stats.days.includes(today)) stats.days.push(today);
+    if (game.slot === 'daily') stats.daily[game.date] = { time, errors: game.errors, hints: game.hints };
+  }
+  store.set(userKey('stats'), stats);
+  render();
+  openModal({
+    title: '恭喜完成！',
+    body: '<p>' + (game.slot === 'daily' ? '每日一題 ' + showDate(game.date) : LEVELS[game.level].name + '難度')
+      + (replay ? '（重玩，不計入統計）' : record ? '，' + LEVELS[game.level].name + '最佳時間！' : '') + '</p>'
+      + '<div class="figures"><div><strong>' + formatTime(time) + '</strong>時間</div><div><strong>' + game.errors
+      + '</strong>錯誤</div><div><strong>' + game.hints + '</strong>提示</div></div>'
+      + (replay ? '' : '<p>本局積分 <strong>+' + gained + '</strong>，累計 <strong>' + stats.points + '</strong> 分</p>')
+      + '<p>今日已完成 ' + stats.played[today] + '/' + MAX_PER_DAY + ' 盤' + (stats.played[today] >= MAX_PER_DAY ? '，額度用完，明天再來' : '') + '</p>'
+      + (!replay && game.level !== 'expert' && stats.levels[game.level].count === 3
+        ? '<p>🎉 已完成' + LEVELS[game.level].name + ' 3 盤，解鎖' + LEVELS[LEVEL_ORDER[LEVEL_ORDER.indexOf(game.level) + 1]].name + '難度！</p>' : ''),
+    actions: [
+      { text: '再來一局', primary: true, run: () => { if (loadGame('normal')) chooseLevel(); else newGame(currentLevel()); } },
+      { text: '查看統計', run: showStats },
+      { text: '積分排名', run: showRanking },
+      { text: '看完成的棋盤' }
+    ]
+  });
+}
+
+/* ---------- 統計 ---------- */
+function streaks(days) {
+  const set = new Set(days);
+  const runEndingAt = key => {
+    const [y, m, d] = key.split('-').map(Number);
+    let n = 0;
+    while (set.has(dateKey(new Date(y, m - 1, d - n)))) n++;
+    return n;
+  };
+  const now = new Date();
+  const yesterday = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  return {
+    current: runEndingAt(dateKey(now)) || runEndingAt(yesterday), // 今天還沒完成時，連續紀錄保留到今天結束
+    best: Math.max(0, ...days.map(runEndingAt))
+  };
+}
+function showStats() {
+  const s = loadStats(), run = streaks(s.days), now = new Date(), today = dateKey(now);
+  const y = now.getFullYear(), m = now.getMonth();
+  const rows = Object.keys(LEVELS).map(k => {
+    const l = s.levels[k];
+    return '<tr><th scope="row">' + LEVELS[k].name + '</th><td>' + (l ? l.count : 0) + '</td><td>' + (l ? formatTime(l.best) : '—') + '</td></tr>';
+  }).join('');
+  let cal = [...'日一二三四五六'].map(w => '<span class="w">' + w + '</span>').join('');
+  cal += '<span></span>'.repeat(new Date(y, m, 1).getDay());
+  for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
+    const key = dateKey(new Date(y, m, d)), done = s.daily[key];
+    cal += '<span class="' + (done ? 'done ' : '') + (key === today ? 'today' : '') + '"' + (done ? ' aria-label="' + d + ' 日已完成"' : '') + '>' + d + '</span>';
+  }
+  const dates = Object.keys(s.daily).sort().reverse();
+  const recent = dates.slice(0, 10).map(k => '<tr><td>' + showDate(k) + '</td><td>' + formatTime(s.daily[k].time) + '</td><td>' + s.daily[k].errors + '</td><td>' + s.daily[k].hints + '</td></tr>').join('');
+  openModal({
+    title: user + ' 的統計',
+    body: '<div class="figures"><div><strong>' + s.points + '</strong>累計積分</div><div><strong>' + s.total + '</strong>總完成數</div><div><strong>' + run.current
+      + '</strong>連續天數</div><div><strong>' + run.best + '</strong>最長連續</div></div>'
+      + '<h3>各難度</h3><table><thead><tr><th>難度</th><th>完成</th><th>最佳時間</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<h3>每日一題：' + y + ' 年 ' + (m + 1) + ' 月（累計 ' + dates.length + ' 題）</h3><div class="cal">' + cal + '</div>'
+      + (recent ? '<table><thead><tr><th>最近紀錄</th><th>時間</th><th>錯誤</th><th>提示</th></tr></thead><tbody>' + recent + '</tbody></table>' : '<p>還沒有每日一題的完成紀錄。</p>'),
+    actions: [{ text: '關閉', primary: true }]
+  });
+}
+
+function showRanking() {
+  const rows = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(PREFIX) || !key.endsWith(':stats')) continue;
+    const name = key.slice(PREFIX.length, -6);
+    try {
+      const s = JSON.parse(localStorage.getItem(key)) || {};
+      rows.push({ name, nickname: getNickname(name), points: s.points === undefined ? START_POINTS : s.points, total: s.total || 0 });
+    } catch (e) { /* 略過損壞的紀錄 */ }
+  }
+  if (user && !rows.some(r => r.name === user)) rows.push({ name: user, nickname: getNickname(user), points: START_POINTS, total: 0 });
+  rows.sort((a, b) => b.points - a.points || b.total - a.total);
+  const medals = ['🥇', '🥈', '🥉'];
+  const body = rows.length
+    ? '<table><thead><tr><th>名次</th><th>玩家</th><th>積分</th><th>完成</th></tr></thead><tbody>'
+      + rows.map((r, i) => '<tr' + (r.name === user ? ' style="font-weight:700"' : '') + '><td>' + (medals[i] || (i + 1)) + '</td><td>' + escapeHtml(r.nickname ? r.nickname + '（' + r.name + '）' : r.name) + (r.name === user ? '（你）' : '') + '</td><td>' + r.points + '</td><td>' + r.total + ' 盤</td></tr>').join('')
+      + '</tbody></table><p>每位玩家起始 200 分。完成積分：簡單 100、中等 200、困難 300、專家 500；錯誤每次扣 10；提示每盤最多 4 次，依序扣 10、20、40、80 分，最低得一半。排名只計算這台裝置上的玩家。</p>'
+    : '<p>還沒有任何積分紀錄，完成一盤就上榜。</p>';
+  openModal({ title: '積分排名', body, actions: [{ text: '關閉', primary: true }] });
+}
+
+/* ---------- 登入 ---------- */
+function enterApp(name) {
+  user = name;
+  $('login').hidden = true;
+  $('app').hidden = false;
+  const nick = getNickname(name);
+  $('userName').textContent = nick ? nick + '（' + name + '）' : name;
+  const last = store.get(userKey('last')) === 'daily' ? 'daily' : 'normal';
+  const saved = loadGame(last) || loadGame(last === 'daily' ? 'normal' : 'daily');
+  if (saved) activate(saved, true);
+  else { render(); chooseLevel(); }
+}
+function logout() {
+  advanceClock();
+  saveGame();
+  store.remove('session');
+  user = null; game = null; selected = -1; paused = false; pausedByModal = false; notesOn = false;
+  render();
+  showLogin();
+}
+function showLogin() {
+  $('app').hidden = true;
+  $('login').hidden = false;
+  $('loginForm').reset();
+  $('loginError').textContent = '';
+  $('account').focus();
+}
+const fillNickname = () => {
+  const zodiac = $('account').value, code = $('code').value;
+  $('nickname').value = USERS.includes(zodiac) && /^[A-H]$/.test(code) ? getNickname(zodiac + '-' + code) : '';
+};
+$('account').addEventListener('change', fillNickname);
+$('code').addEventListener('change', fillNickname);
+$('loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const zodiac = $('account').value, code = $('code').value;
+  if (!USERS.includes(zodiac)) {
+    $('loginError').textContent = '請先選擇你的生肖';
+    $('account').focus();
+    return;
+  }
+  if (!/^[A-H]$/.test(code)) {
+    $('loginError').textContent = '請再選擇你的代號 A～H';
+    $('code').focus();
+    return;
+  }
+  const name = zodiac + '-' + code;
+  const nick = $('nickname').value.trim().slice(0, 12);
+  if (nick) store.set(name + ':nickname', nick); else store.remove(name + ':nickname');
+  store.set('session', name);
+  $('code').blur();
+  enterApp(name);
+});
+
+/* ---------- 按鈕與鍵盤 ---------- */
+const bind = (id, fn) => $(id).addEventListener('click', () => fn());
+bind('btnUndo', undo);
+bind('btnErase', erase);
+bind('btnNotes', toggleNotes);
+bind('btnHint', hint);
+bind('btnPause', () => setPaused(!paused));
+bind('btnResume', () => setPaused(false));
+bind('btnNew', askNew);
+bind('btnLevel', chooseLevel);
+bind('btnDaily', switchDaily);
+bind('btnStats', showStats);
+bind('btnRank', showRanking);
+bind('btnLogout', logout);
+
+document.addEventListener('keydown', e => {
+  if (!user || !game || $('modal').open || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    return;
+  }
+  const move = { arrowup: -9, arrowdown: 9, arrowleft: -1, arrowright: 1 }[key];
+  if (move) {
+    if (paused) return;
+    e.preventDefault();
+    if (selected < 0) select(40);
+    else if (Math.abs(move) === 9) select((selected + move + 81) % 81);
+    else select(ROW[selected] * 9 + (COL[selected] + move + 9) % 9);
+    cells[selected].focus();
+  } else if (/^[1-9]$/.test(key)) enter(Number(key));
+  else if (key === 'backspace' || key === 'delete' || key === '0') { e.preventDefault(); erase(); }
+  else if (e.repeat) return;
+  else if (key === 'n') toggleNotes();
+  else if (key === 'h') hint();
+  else if (key === 'p') setPaused(!paused);
+});
+
+const session = store.get('session');
+if (typeof session === 'string' && USERS.includes(session.slice(0, 2)) && /^-[A-H]$/.test(session.slice(2))) enterApp(session);
+else showLogin();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
